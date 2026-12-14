@@ -34,10 +34,12 @@ pipeline:
             shell: sh
             script: |-
               semgrep scan --config p/javascript --config p/dockerfile --error --metrics=off .
-        - id: dependency_scan_osv
-          name: Dependency Scan OSV
-          template:
-            uses: osvStep
+        - id: dependency_scan_trivy
+          name: Dependency Scan Trivy
+          run:
+            shell: bash
+            script: |-
+              docker run --rm -v "$PWD":/src aquasec/trivy:latest fs --scanners vuln --severity HIGH,CRITICAL --exit-code 1 /src
         - id: unit_tests
           name: Unit Tests
           run:
@@ -75,7 +77,10 @@ pipeline:
               docker push ghcr.io/fmazlabs/harnessoffsiteapp:<+pipeline.sequenceId>
     - id: deploy
       name: Deploy
-      runtime: cloud
+      runtime:
+        kubernetes:
+          connector: k8s_fm
+          namespace: deploy-fm
       platform:
         os: linux
         arch: amd64
