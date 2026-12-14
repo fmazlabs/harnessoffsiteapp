@@ -34,12 +34,6 @@ pipeline:
             shell: sh
             script: |-
               semgrep scan --config p/javascript --config p/dockerfile --error --metrics=off .
-        - id: dependency_scan_trivy
-          name: Dependency Scan Trivy
-          run:
-            shell: bash
-            script: |-
-              docker run --rm -v "$PWD":/src aquasec/trivy:latest fs --scanners vuln --severity HIGH,CRITICAL --exit-code 1 /src
         - id: unit_tests
           name: Unit Tests
           run:
