@@ -47,7 +47,7 @@ pipeline:
           run:
             shell: bash
             script: |-
-              docker run --rm -v "$PWD":/src aquasec/trivy:latest config --severity HIGH,CRITICAL --exit-code 1 /src
+              docker run --rm -v "$PWD":/src aquasec/trivy:latest config --skip-check-update --severity HIGH,CRITICAL --exit-code 1 /src
         - id: docker_build
           name: Docker Build
           run:
