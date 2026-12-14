@@ -75,10 +75,7 @@ pipeline:
               docker push ghcr.io/fmazlabs/harnessoffsiteapp:<+pipeline.sequenceId>
     - id: deploy
       name: Deploy
-      runtime:
-        kubernetes:
-          connector: k8s_fm
-          namespace: deploy-fm
+      runtime: cloud
       platform:
         os: linux
         arch: amd64
