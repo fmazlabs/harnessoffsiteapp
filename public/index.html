@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Offsite Planner</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1c2430; --mute:#6b7685; --line:#e3e7ec; --brand:#0a8fd6; --warn:#c2410c; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 system-ui,sans-serif; background:var(--bg); color:var(--ink); }
+  main { max-width:760px; margin:0 auto; padding:20px 16px 60px; }
+  h1 { font-size:22px; margin:0 0 14px; }
+  form, .ev { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; margin-bottom:12px; }
+  form { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px; }
+  form .wide { grid-column:1/-1; }
+  input, select, textarea, button { font:inherit; padding:8px; border:1px solid var(--line); border-radius:6px; background:#fff; }
+  button { background:var(--brand); color:#fff; border:0; cursor:pointer; }
+  button.ghost { background:none; color:var(--mute); border:1px solid var(--line); }
+  .head { display:flex; justify-content:space-between; gap:8px; align-items:baseline; }
+  .tag { font-size:12px; padding:2px 8px; border-radius:99px; background:#e8f4fc; color:var(--brand); }
+  .tag.outing { background:#eaf7ee; color:#1a7f3c; }
+  .mute { color:var(--mute); font-size:13px; }
+  .warn { color:var(--warn); font-size:13px; }
+  ul { list-style:none; padding:0; margin:8px 0; }
+  li { padding:2px 0; }
+  .row { display:flex; gap:6px; margin-top:6px; }
+  .row input { flex:1; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Offsite Planner</h1>
+  <form id="new">
+    <select name="type"><option value="meeting">Meeting</option><option value="outing">Outing</option></select>
+    <input name="title" placeholder="Title" required>
+    <input name="date" type="date" required>
+    <input name="time" type="time" value="09:00" required>
+    <input name="duration" type="number" min="5" value="60" title="Minutes">
+    <input name="location" placeholder="Location">
+    <textarea name="notes" class="wide" rows="2" placeholder="Notes"></textarea>
+    <button class="wide">Schedule</button>
+  </form>
+  <div id="list"></div>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+const api = (p, m = 'GET', b) => fetch('/api/events' + p, { method: m, headers: { 'Content-Type': 'application/json' }, body: b ? JSON.stringify(b) : undefined }).then((r) => r.json());
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+
+async function load() {
+  const events = await api('');
+  $('#list').innerHTML = events.length ? events.map((e) => `
+    <div class="ev">
+      <div class="head"><strong>${esc(e.title)}</strong><span class="tag ${e.type}">${e.type}</span></div>
+      <div class="mute">${esc(e.date)} ${esc(e.time)} · ${e.duration} min${e.location ? ' · ' + esc(e.location) : ''}</div>
+      ${e.conflicts.length ? '<div class="warn">Overlaps with another event</div>' : ''}
+      ${e.notes ? `<div>${esc(e.notes)}</div>` : ''}
+      <ul>${e.plan.map((p) => `<li><label><input type="checkbox" ${p.done ? 'checked' : ''} onchange="toggle('${e.id}','${p.id}')"> ${esc(p.text)}</label></li>`).join('')}</ul>
+      <form class="row" onsubmit="return add(event,'${e.id}','plan','text')"><input placeholder="Add plan item"><button>Add</button></form>
+      <div class="mute">Booked (${e.attendees.length}): ${e.attendees.map(esc).join(', ') || 'nobody yet'}</div>
+      <form class="row" onsubmit="return add(event,'${e.id}','book','name')"><input placeholder="Your name"><button>Book a spot</button></form>
+      <button class="ghost" onclick="del('${e.id}')">Delete</button>
+    </div>`).join('') : '<p class="mute">Nothing scheduled yet.</p>';
+}
+$('#new').onsubmit = async (ev) => {
+  ev.preventDefault();
+  const r = await api('', 'POST', Object.fromEntries(new FormData(ev.target)));
+  if (r.error) return alert(r.error);
+  ev.target.reset(); load();
+};
+async function add(ev, id, kind, key) { ev.preventDefault(); const v = ev.target.querySelector('input').value; if (v) await api(`/${id}/${kind}`, 'POST', { [key]: v }); load(); return false; }
+async function toggle(id, pid) { await api(`/${id}/plan/${pid}`, 'PATCH'); load(); }
+async function del(id) { await api(`/${id}`, 'DELETE'); load(); }
+load();
+</script>
+</body>
+</html>

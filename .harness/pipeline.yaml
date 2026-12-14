@@ -1,0 +1,112 @@
+pipeline:
+  id: harnessoffsiteapp_build_deploy
+  name: harnessoffsiteapp build and deploy
+  clone:
+    enabled: true
+    connector: connector_Github_38bc
+    repo: fmazlabs/harnessoffsiteapp
+    ref:
+      type: branch
+      name: main
+  stages:
+    - id: build_and_scan
+      name: Build and Scan
+      runtime: cloud
+      platform:
+        os: linux
+        arch: amd64
+      clone:
+        enabled: true
+      steps:
+        - id: secret_scan_gitleaks
+          name: Secret Scan (Gitleaks)
+          run:
+            container:
+              image: zricethezav/gitleaks:latest
+            shell: sh
+            script: |-
+              gitleaks detect --source . --no-git --redact --exit-code 1
+        - id: sast_semgrep
+          name: SAST (Semgrep)
+          run:
+            container:
+              image: semgrep/semgrep:latest
+            shell: sh
+            script: |-
+              semgrep scan --config p/javascript --config p/dockerfile --error --metrics=off .
+        - id: dependency_scan_osv
+          name: Dependency Scan (OSV)
+          template:
+            uses: osvStep
+        - id: unit_tests
+          name: Unit Tests
+          run:
+            container:
+              image: node:20-alpine
+            shell: sh
+            script: |-
+              npm test
+        - id: iac_scan_trivy
+          name: Kubernetes and Dockerfile Misconfig Scan (Trivy)
+          run:
+            shell: bash
+            script: |-
+              docker run --rm -v "$PWD":/src aquasec/trivy:latest config --severity HIGH,CRITICAL --exit-code 1 /src
+        - id: docker_build
+          name: Docker Build
+          run:
+            shell: bash
+            script: |-
+              docker build -t ghcr.io/fmazlabs/harnessoffsiteapp:<+pipeline.sequenceId> .
+        - id: image_scan_trivy
+          name: Image Scan (Trivy)
+          run:
+            shell: bash
+            script: |-
+              docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:latest image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 ghcr.io/fmazlabs/harnessoffsiteapp:<+pipeline.sequenceId>
+        - id: docker_push
+          name: Push Image to GHCR
+          run:
+            shell: bash
+            env:
+              GHCR_TOKEN: <+secrets.getValue("ghcr_token")>
+            script: |-
+              echo "$GHCR_TOKEN" | docker login ghcr.io -u fmazlabs --password-stdin
+              docker push ghcr.io/fmazlabs/harnessoffsiteapp:<+pipeline.sequenceId>
+    - id: deploy
+      name: Deploy
+      runtime:
+        kubernetes:
+          connector: k8s_fm
+          namespace: deploy-fm
+      platform:
+        os: linux
+        arch: amd64
+      service:
+        items:
+          - id: harnessoffsiteapp
+      environment:
+        items:
+          - id: deploy_fm
+            deploy-to: k8s_fm_deploy_fm
+      steps:
+        - id: k8sDryRunStep
+          name: Kubernetes Dry Run
+          template:
+            uses: k8sDryRunStep
+        - id: k8sRollingDeployStep
+          name: Kubernetes Rolling Deploy
+          template:
+            uses: k8sRollingDeployStep
+      rollback:
+        - group:
+            steps:
+              - id: k8sRollingRollbackStep
+                name: Kubernetes Rolling Rollback
+                template:
+                  uses: k8sRollingRollbackStep
+          id: k8sRollingRollback
+          name: Kubernetes Rolling Rollback
+      on-failure:
+        errors: all
+        action: stage-rollback
